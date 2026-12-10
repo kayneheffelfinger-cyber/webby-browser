@@ -41,6 +41,13 @@ app.whenReady().then(() => {
     webPreferences: { webviewTag: true, contextIsolation: true }
   });
   win.setMenuBarVisibility(false);
+  // Keep the browser controls in sync with window-level fullscreen (F11/button).
+  win.on('enter-full-screen', () => {
+    win.webContents.executeJavaScript("document.body.classList.add('fs')").catch(() => {});
+  });
+  win.on('leave-full-screen', () => {
+    win.webContents.executeJavaScript("document.body.classList.remove('fs')").catch(() => {});
+  });
   win.loadFile('index.html');
 });
 
