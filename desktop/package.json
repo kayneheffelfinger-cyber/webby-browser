@@ -1,0 +1,8 @@
+{
+  "name": "webby-desktop",
+  "version": "1.0.0",
+  "description": "Webby: a desktop browser that can load any site or browser game",
+  "main": "main.js",
+  "scripts": { "start": "electron ." },
+  "devDependencies": { "electron": "latest" }
+}
