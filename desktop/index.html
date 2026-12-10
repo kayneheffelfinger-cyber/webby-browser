@@ -1,0 +1,129 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Webby Desktop</title>
+<style>
+:root{--bg:#dee1e6;--bar:#fff;--tx:#1f1f1f;--mut:#5f6368;--hov:#e8eaed;--acc:#1a73e8}
+@media (prefers-color-scheme:dark){:root{--bg:#202124;--bar:#35363a;--tx:#e8eaed;--mut:#9aa0a6;--hov:#4a4c50;--acc:#8ab4f8}}
+html,body{height:100%;margin:0;font:14px system-ui,sans-serif;color:var(--tx);background:var(--bg);display:flex;flex-direction:column}
+body.fs #tabs,body.fs #tool,body.fs #bms{display:none}
+#tabs{display:flex;gap:2px;padding:6px 6px 0;overflow-x:auto}
+.tab{display:flex;align-items:center;gap:6px;width:170px;padding:7px 8px 7px 12px;border-radius:9px 9px 0 0;cursor:pointer;white-space:nowrap;opacity:.7}
+.tab.on{background:var(--bar);opacity:1}.tab span{flex:1;overflow:hidden;text-overflow:ellipsis}
+#tool,#bms{display:flex;gap:4px;align-items:center;background:var(--bar);padding:6px 8px}
+#bms{padding:2px 8px 4px;border-bottom:1px solid var(--hov);overflow-x:auto}
+button{border:0;background:none;color:var(--tx);font-size:16px;padding:6px 10px;border-radius:50%;cursor:pointer}
+button:hover,#bms a:hover{background:var(--hov)}
+#url{flex:1;border:1px solid transparent;background:var(--bg);color:var(--tx);border-radius:20px;padding:8px 16px;outline:0}
+#url:focus{border-color:var(--acc)}
+#bms a{padding:3px 10px;border-radius:14px;cursor:pointer;font-size:13px;white-space:nowrap}
+#view{flex:1;position:relative}
+webview{position:absolute;inset:0}
+#err{position:absolute;inset:0;background:var(--bar);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;z-index:2;text-align:center;padding:20px}
+#err button{background:var(--acc);color:var(--bar);border-radius:20px;padding:8px 20px}
+[hidden]{display:none!important}
+</style></head><body>
+<div id="tabs"></div>
+<div id="tool"><button id="bk" title="Back (Alt+Left)">←</button><button id="fw" title="Forward (Alt+Right)">→</button><button id="rl" title="Reload (F5)">⟳</button>
+<input id="url" placeholder="Search or paste any public URL" spellcheck="false">
+<button id="mu" title="Mute tab">🔊</button><button id="st" title="Bookmark (Ctrl+D)">☆</button><button id="fs" title="Fullscreen (F11)">⛶</button></div>
+<div id="bms"></div>
+<div id="view"><div id="err" hidden><div id="em"></div><button id="retry">Try again</button></div></div>
+<script>
+const $ = id => document.getElementById(id);
+const ld = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) || d; } catch (e) { return d; } };
+const sv = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} };
+let BM = ld('bm', [
+  { t: '🎮 Minecraft Classic', u: 'https://classic.minecraft.net/' },
+  { t: 'itch.io HTML5 games', u: 'https://itch.io/games/html5' },
+  { t: 'Poki', u: 'https://poki.com/' },
+  { t: 'CrazyGames', u: 'https://www.crazygames.com/' },
+  { t: 'Newgrounds', u: 'https://www.newgrounds.com/games' }
+]);
+let tabs = [], act = null;
+const safe = f => { try { return f(); } catch (e) {} };
+function norm(s) {
+  s = s.trim();
+  if (/^https?:\/\//i.test(s)) return s;
+  if (/^\S+\.[a-z]{2,}(:\d+)?(\/\S*)?$/i.test(s)) return 'https://' + s;
+  return 'https://duckduckgo.com/?q=' + encodeURIComponent(s);
+}
+function openTab(u) {
+  const w = document.createElement('webview');
+  w.setAttribute('partition', 'persist:webby');   // saves, cookies and logins are kept
+  w.setAttribute('allowpopups', '');
+  w.src = norm(u || 'https://duckduckgo.com/');
+  const t = { w, title: 'New Tab', loading: 0, err: '', muted: 0, z: 1 };
+  w.addEventListener('page-title-updated', e => { t.title = e.title; draw(); });
+  const upd = e => { if (e.isMainFrame !== false) { t.url = e.url; if (t === act) draw(); } };
+  w.addEventListener('did-navigate', upd);
+  w.addEventListener('did-navigate-in-page', upd);
+  w.addEventListener('did-start-loading', () => { t.loading = 1; t.err = ''; draw(); });
+  w.addEventListener('did-stop-loading', () => { t.loading = 0; draw(); });
+  w.addEventListener('did-fail-load', e => {
+    if (e.isMainFrame && e.errorCode !== -3) { t.err = 'Could not load ' + e.validatedURL + ' (' + e.errorDescription + ')'; draw(); }
+  });
+  w.addEventListener('enter-html-full-screen', () => document.body.classList.add('fs'));
+  w.addEventListener('leave-html-full-screen', () => document.body.classList.remove('fs'));
+  $('view').append(w); tabs.push(t); act = t; draw();
+}
+function closeTab(t) {
+  const i = tabs.indexOf(t); t.w.remove(); tabs.splice(i, 1);
+  if (!tabs.length) return openTab();
+  if (act === t) act = tabs[Math.min(i, tabs.length - 1)];
+  draw();
+}
+function draw() {
+  $('tabs').innerHTML = '';
+  for (const t of tabs) {
+    const d = document.createElement('div');
+    d.className = 'tab' + (t === act ? ' on' : '');
+    d.innerHTML = '<span></span><b>×</b>';
+    d.firstChild.textContent = (t.loading ? '⏳ ' : '') + t.title;
+    d.onclick = () => { act = t; draw(); };
+    d.lastChild.onclick = e => { e.stopPropagation(); closeTab(t); };
+    $('tabs').append(d);
+    t.w.style.display = t === act ? 'flex' : 'none';
+  }
+  const p = document.createElement('button'); p.textContent = '+'; p.title = 'New tab (Ctrl+T)'; p.onclick = () => openTab(); $('tabs').append(p);
+  if (document.activeElement !== $('url')) $('url').value = act.url || '';
+  $('err').hidden = !act.err; $('em').textContent = act.err;
+  $('mu').textContent = act.muted ? '🔇' : '🔊';
+  $('st').textContent = BM.some(b => b.u === act.url) ? '★' : '☆';
+  $('bms').innerHTML = '';
+  for (const b of BM) {
+    const a = document.createElement('a'); a.textContent = b.t; a.title = 'Right-click to remove';
+    a.onclick = () => act.w.loadURL(b.u);
+    a.oncontextmenu = e => { e.preventDefault(); BM = BM.filter(x => x !== b); sv('bm', BM); draw(); };
+    $('bms').append(a);
+  }
+}
+function cmd(n) {
+  const i = tabs.indexOf(act);
+  if (n === 'newtab') openTab();
+  else if (n === 'close') closeTab(act);
+  else if (n === 'url') { $('url').focus(); $('url').select(); }
+  else if (n === 'reload') safe(() => act.w.reload());
+  else if (n === 'back') safe(() => act.w.canGoBack() && act.w.goBack());
+  else if (n === 'forward') safe(() => act.w.canGoForward() && act.w.goForward());
+  else if (n === 'star') $('st').onclick();
+  else if (n === 'next') { act = tabs[(i + 1) % tabs.length]; draw(); }
+  else if (n === 'prev') { act = tabs[(i + tabs.length - 1) % tabs.length]; draw(); }
+  else if (n.startsWith('zoom')) {
+    act.z = n === 'zoomin' ? Math.min(3, act.z + .1) : n === 'zoomout' ? Math.max(.3, act.z - .1) : 1;
+    safe(() => act.w.setZoomFactor(act.z));
+  }
+}
+$('url').addEventListener('keydown', e => { if (e.key === 'Enter') { act.w.loadURL(norm(e.target.value)); act.w.focus(); } });
+$('bk').onclick = () => cmd('back');
+$('fw').onclick = () => cmd('forward');
+$('rl').onclick = () => cmd('reload');
+$('retry').onclick = () => { act.err = ''; draw(); safe(() => act.w.reload()); };
+$('mu').onclick = () => { act.muted = !act.muted; safe(() => act.w.setAudioMuted(!!act.muted)); draw(); };
+$('st').onclick = () => {
+  if (!act.url) return;
+  const i = BM.findIndex(b => b.u === act.url);
+  if (i >= 0) BM.splice(i, 1); else BM.push({ t: act.title.slice(0, 24), u: act.url });
+  sv('bm', BM); draw();
+};
+$('fs').onclick = () => document.documentElement.requestFullscreen().catch(() => {});
+openTab();
+</script></body></html>
